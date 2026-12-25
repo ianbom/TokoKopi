@@ -7,6 +7,7 @@ return [
     'directory' => storage_path('app/backups'),
     'mysqldump' => env('BACKUP_MYSQLDUMP_PATH', 'mysqldump'),
     'rclone' => env('BACKUP_RCLONE_PATH', 'rclone'),
+    'rclone_config' => env('BACKUP_RCLONE_CONFIG'),
     'remote' => env('BACKUP_RCLONE_REMOTE', 'gdrive'),
     'folder' => env('BACKUP_GOOGLE_DRIVE_FOLDER', 'Laravel-Backups'),
     'delete_local' => env('BACKUP_DELETE_LOCAL_AFTER_UPLOAD', true),

@@ -20,8 +20,9 @@ class DatabaseBackupService
 
         $dump = config('backup.mysqldump');
         $help = Process::timeout(15)->run([$dump, '--no-defaults', '--help']);
-        if (! $help->successful() || ! preg_match('/mysqldump\s+Ver (?:8|9)\./i', $help->output())) {
-            throw new DomainException('MySQL mysqldump 8.x or 9.x required.');
+        $mariaDb = (bool) preg_match('/^(?:mariadb-dump|mysqldump)\s+Ver .*MariaDB/i', $help->output());
+        if (! $help->successful() || (! $mariaDb && ! preg_match('/mysqldump\s+Ver (?:8|9)\./i', $help->output()))) {
+            throw new DomainException('MySQL mysqldump 8.x/9.x or MariaDB mariadb-dump required.');
         }
 
         $options = [
@@ -36,7 +37,11 @@ class DatabaseBackupService
         $ca = $config['options'][PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : \PDO::MYSQL_ATTR_SSL_CA] ?? null;
         if ($ca) {
             $options['ssl-ca'] = $ca;
-            $options['ssl-mode'] = 'VERIFY_CA';
+            if ($mariaDb) {
+                $options['ssl-verify-server-cert'] = '1';
+            } else {
+                $options['ssl-mode'] = 'VERIFY_CA';
+            }
         }
 
         $contents = "[client]\n";
@@ -57,7 +62,8 @@ class DatabaseBackupService
                     $dump, '--defaults-file='.$credentials,
                     ...str_contains($help->output(), '--no-login-paths') ? ['--no-login-paths'] : [],
                     '--single-transaction', '--quick', '--routines', '--triggers', '--events',
-                    '--hex-blob', '--no-tablespaces', '--set-gtid-purged=OFF',
+                    '--hex-blob', '--no-tablespaces',
+                    ...$mariaDb ? [] : ['--set-gtid-purged=OFF'],
                     '--default-character-set=utf8mb4', '--result-file='.$sql, $database,
                 ]);
             } finally {

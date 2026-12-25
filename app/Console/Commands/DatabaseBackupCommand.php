@@ -17,7 +17,7 @@ class DatabaseBackupCommand extends Command
 {
     protected $signature = 'db:backup';
 
-    protected $description = 'Create, upload and verify a full MySQL backup on Google Drive';
+    protected $description = 'Create, upload and verify a full MySQL or MariaDB backup on Google Drive';
 
     public function handle(DatabaseBackupService $backup, GoogleDriveBackupService $drive): int
     {
@@ -30,8 +30,8 @@ class DatabaseBackupCommand extends Command
         $context = ['pid' => getmypid()];
         try {
             $database = DB::connection()->getDatabaseName();
-            if (DB::connection()->getDriverName() !== 'mysql' || ! preg_match('/^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/D', $database)) {
-                throw new DomainException('A valid MySQL database is required.');
+            if (! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true) || ! preg_match('/^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/D', $database)) {
+                throw new DomainException('A valid MySQL or MariaDB database is required.');
             }
             $context['database'] = $database;
             $log->info('Backup started', $context + ['at' => now(config('backup.timezone'))->toIso8601String()]);

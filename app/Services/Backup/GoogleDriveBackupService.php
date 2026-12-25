@@ -45,8 +45,10 @@ class GoogleDriveBackupService
 
     private function run(array $arguments): string
     {
+        $config = config('backup.rclone_config');
         $result = Process::timeout(config('backup.timeout'))->run([
-            config('backup.rclone'), ...$arguments, '--retries', (string) config('backup.attempts'),
+            config('backup.rclone'), ...$arguments, ...$config ? ['--config', $config] : [],
+            '--retries', (string) config('backup.attempts'),
             '--retries-sleep', '5s', '--low-level-retries', '3', '--ask-password=false',
         ]);
         if (! $result->successful()) {

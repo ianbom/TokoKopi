@@ -24,12 +24,13 @@ beforeEach(function () {
     DB::setDefaultConnection('backup_test');
 
     $this->failure = null;
+    $this->dumpHelp = 'mysqldump  Ver 9.7.0';
     $this->uploads = [];
     Process::fake(function ($process) {
         $args = $process->command;
         if ($args[0] === 'mysqldump') {
             if (in_array('--help', $args)) {
-                return 'mysqldump  Ver 9.7.0';
+                return $this->dumpHelp;
             }
             $file = Str::after($args[count($args) - 2], '--result-file=');
             file_put_contents($file, "CREATE TABLE sample (id INT);\n-- Dump completed on 2026-12-17 02:00:01\n");
@@ -81,6 +82,21 @@ it('keeps failed uploads private and retries them with the next full backup', fu
         ->and(glob($this->root.'/pending/*'))->toBeEmpty();
     Process::assertNotRan(fn ($process) => str_contains(implode(' ', $process->command), 'sensitive-test-string'));
 })->with(['invalid_grant', 'storageQuotaExceeded', 'checksum', 'size']);
+
+it('uses compatible dump flags and the configured Rclone file', function (string $help, bool $mysql) {
+    $this->dumpHelp = $help;
+    config(['backup.rclone_config' => '/private/rclone.conf']);
+    $this->artisan('db:backup')->assertSuccessful();
+    Process::assertRan(fn ($process) => $process->command[0] === 'mysqldump'
+        && in_array('--routines', $process->command, true)
+        && in_array('--set-gtid-purged=OFF', $process->command, true) === $mysql);
+    Process::assertRan(fn ($process) => $process->command[1] === 'lsjson'
+        && in_array('/private/rclone.conf', $process->command, true));
+})->with([
+    ['mysqldump  Ver 9.7.0', true],
+    ['mariadb-dump  Ver 10.19 Distrib 10.11.19-MariaDB, for debian-linux-gnu', false],
+    ['mysqldump  Ver 10.19 Distrib 10.11.19-MariaDB, for debian-linux-gnu', false],
+]);
 
 it('discards incomplete dumps without uploading', function () {
     $this->failure = 'dump';

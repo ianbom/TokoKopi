@@ -1,12 +1,12 @@
-# Backup MySQL ke Google Drive
+# Backup MySQL dan MariaDB ke Google Drive
 
-`php artisan db:backup` membuat satu full dump database MySQL default Laravel. Setiap arsip berdiri sendiri. Format nama mengikuti waktu Asia/Jakarta, misalnya `coffe-shop_2026-12-17_10-55-01.sql.gz`.
+`php artisan db:backup` membuat satu full dump database MySQL atau MariaDB default Laravel. Setiap arsip berdiri sendiri. Format nama mengikuti waktu Asia/Jakarta, misalnya `coffe-shop_2026-12-17_10-55-01.sql.gz`.
 
 ## Alur dan batasan
 
 1. Command memvalidasi koneksi, konfigurasi, zlib dan executable, lalu menggunakan `flock` untuk mencegah eksekusi bersamaan pada host yang sama.
-2. `DatabaseBackupService` menjalankan Oracle MySQL `mysqldump` lewat Laravel Process (Symfony Process). Kredensial dibaca dari koneksi Laravel dan ditulis ke option file privat sementara. SQL ditulis ke disk dengan `--result-file`.
-3. Opsi `--single-transaction --quick --routines --triggers --events --hex-blob --no-tablespaces --set-gtid-purged=OFF` mencakup tabel, data, indeks, constraint, auto increment, view, procedure, function, trigger, event dan data biner. Gunakan InnoDB untuk snapshot konsisten. Hindari migrasi atau DDL selama backup. Dump tidak mencakup akun server, grant, konfigurasi MySQL, berkas aplikasi atau riwayat GTID.
+2. `DatabaseBackupService` menjalankan `mysqldump` atau `mariadb-dump` lewat Laravel Process (Symfony Process). Kredensial dibaca dari koneksi Laravel dan ditulis ke option file privat sementara. SQL ditulis ke disk dengan `--result-file`.
+3. Opsi `--single-transaction --quick --routines --triggers --events --hex-blob --no-tablespaces` mencakup tabel, data, indeks, constraint, auto increment, view, procedure, function, trigger, event dan data biner. Khusus client MySQL, command menambahkan `--set-gtid-purged=OFF`. Gunakan InnoDB untuk snapshot konsisten. Hindari migrasi atau DDL selama backup. Dump tidak mencakup akun server, grant, konfigurasi server, berkas aplikasi atau riwayat GTID.
 4. SQL diperiksa sampai penanda akhir dump. Kompresi dan validasi gzip berjalan bertahap. SHA-256 hasil dekompresi wajib cocok dengan SQL. Hanya arsip lengkap yang dipindah ke `pending`.
 5. `GoogleDriveBackupService` membuat folder dengan Rclone, menjalankan `copyto --immutable --checksum`, lalu membaca ukuran dan MD5 melalui `lsjson --stat --hash`. Tanpa MD5, arsip diunduh kembali untuk perbandingan SHA-256.
 6. Backup baru diproses lebih dulu, disusul arsip tertunda untuk database yang sama. File lokal dihapus setelah verifikasi atau dipindah ke `verified` jika penghapusan lokal dimatikan. Kegagalan menghasilkan exit code 1. Exit code 0 berarti semua arsip yang diproses lolos verifikasi.
@@ -15,7 +15,7 @@ Sediakan ruang untuk SQL, gzip, arsip tertunda dan kemungkinan download verifika
 
 ## Dependency dan instalasi Windows
 
-Gunakan PHP CLI sesuai Composer (minimal 8.3), PDO MySQL, zlib, MySQL client 8.x atau 9.x sesuai versi server, dan Rclone. Gunakan MySQL asli. MariaDB memiliki parameter dump berbeda. Symfony Process sudah tersedia melalui Laravel.
+Gunakan PHP CLI sesuai Composer (minimal 8.3), PDO MySQL, zlib, client yang sesuai dengan server (MySQL 8.x/9.x atau MariaDB 10.11), dan Rclone. Symfony Process sudah tersedia melalui Laravel.
 
 Jalankan PowerShell dari root repository dengan akun yang akan menjalankan scheduler.
 
@@ -65,6 +65,7 @@ Aplikasi memakai koneksi MySQL aktif dari `config/database.php`. Pastikan akun M
 | BACKUP_TIMEZONE | Asia/Jakarta | Jadwal dan nama arsip |
 | BACKUP_MYSQLDUMP_PATH | mysqldump | Executable MySQL |
 | BACKUP_RCLONE_PATH | rclone | Executable Rclone |
+| BACKUP_RCLONE_CONFIG | kosong | Path absolut file konfigurasi Rclone. Jika kosong, gunakan konfigurasi default user OS. |
 | BACKUP_RCLONE_REMOTE | gdrive | Nama remote tanpa titik dua |
 | BACKUP_GOOGLE_DRIVE_FOLDER | Laravel-Backups | Satu nama folder induk |
 | BACKUP_DELETE_LOCAL_AFTER_UPLOAD | true | Hapus salinan lokal setelah lolos verifikasi |
@@ -96,6 +97,31 @@ php artisan schedule:work
 Untuk tes jadwal lokal, gunakan waktu beberapa menit ke depan hanya di proses PowerShell tersebut, misalnya `$env:BACKUP_SCHEDULE_TIME='14:23'`. Pilih menit yang tidak bertepatan dengan integrasi lain. Setelah tes, hentikan worker, jalankan `Remove-Item Env:BACKUP_SCHEDULE_TIME` lalu cek jadwal lagi. Jika tersedia config cache, bersihkan dahulu di lokal.
 
 ## VPS Linux
+
+Pada Debian 12 dengan MariaDB, gunakan paket `mariadb-client` dan jalankan restore dengan CLI `mariadb` versi yang sesuai. Untuk TokoKopi, gunakan pengaturan berikut pada `.env` production.
+
+```dotenv
+BACKUP_ENABLED=true
+BACKUP_SCHEDULE_TIME=02:00
+BACKUP_TIMEZONE=Asia/Jakarta
+BACKUP_MYSQLDUMP_PATH=/usr/bin/mariadb-dump
+BACKUP_RCLONE_PATH=/usr/local/bin/rclone
+BACKUP_RCLONE_CONFIG=/var/lib/tokokopi-backup/rclone.conf
+BACKUP_RCLONE_REMOTE=gdrive
+BACKUP_GOOGLE_DRIVE_FOLDER=Laravel-Backups
+```
+
+Cron di `/etc/cron.d/laravel-scheduler` sudah menjalankan scheduler TokoKopi setiap menit sebagai `www-data`. Gunakan entri tersebut. Direktori konfigurasi Rclone dan direktori backup harus privat (0700), file konfigurasi 0600, pemilik `www-data`. Periksa ACL bawaan folder. Semua proses dengan UID yang sama berpotensi membaca token. Dari root proyek, verifikasi sebagai user cron.
+
+```sh
+sudo -u www-data /usr/bin/php8.4 artisan schedule:list --timezone=Asia/Jakarta
+sudo -u www-data /usr/bin/php8.4 artisan db:backup
+sudo -u www-data /usr/local/bin/rclone --config /var/lib/tokokopi-backup/rclone.conf lsf gdrive:Laravel-Backups/tokokopi/
+```
+
+Jika token kedaluwarsa, periksa status publikasi OAuth dan login ulang di komputer tepercaya. Transfer hanya remote `gdrive` melalui SSH ke file privat yang sama, lalu ulangi tes. Pantau hasil verifikasi di log karena cron tetap aktif saat autentikasi gagal.
+
+### Instalasi pada VPS baru dengan MySQL
 
 Pasang PHP CLI, ekstensi yang diperlukan aplikasi, Oracle MySQL client yang cocok dengan server, cron dan Rclone sesuai distribusi. Contoh Ubuntu dengan paket MySQL resmi tersedia.
 
