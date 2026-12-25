@@ -12,6 +12,13 @@
 /vendor
 .DS_Store
 .env
+OAuthBackup.txt
+client_secret*.json
+rclone.conf*
+/storage/app/backups/
+*.sql.gz
+*.sql.gz.part
+*.sql.part
 .env.backup
 .env.production
 .phpactor.json

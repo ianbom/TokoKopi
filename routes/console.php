@@ -19,3 +19,11 @@ Artisan::command('shipments:replay-biteship-webhooks', function (ProcessBiteship
 })->purpose('Process pending Biteship webhook receipts');
 
 Schedule::command('shipments:replay-biteship-webhooks')->everyTenMinutes()->withoutOverlapping();
+
+if (config('backup.enabled')) {
+    Schedule::command('db:backup')
+        ->dailyAt(config('backup.time'))
+        ->timezone(config('backup.timezone'))
+        ->withoutOverlapping()
+        ->runInBackground();
+}
